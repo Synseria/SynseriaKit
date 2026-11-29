@@ -637,15 +637,36 @@ public struct BarreDesOnglets<Valeur: Hashable>: View {
         }
     }
 
+    /// `reglages` : onglets de `largeur-nav / 2`, écartés (la fenêtre de réglages). `serree` : onglets
+    /// jointifs qui se partagent la largeur offerte (un sélecteur de domaines dans une colonne) — le nom
+    /// et `espace-2` de chaque côté au moins, le reste réparti à parts égales, sans piste, `hauteur-onglet-serre` ;
+    /// quand les noms ne tiennent pas, le choisi garde son nom et les autres leur glyphe seul.
+    public enum Disposition: Sendable { case reglages, serree }
+
     public let onglets: [Onglet]
+    public var disposition: Disposition = .reglages
     @Binding public var selection: Valeur
 
-    public init(onglets: [Onglet], selection: Binding<Valeur>) {
+    public init(onglets: [Onglet], disposition: Disposition = .reglages, selection: Binding<Valeur>) {
         self.onglets = onglets
+        self.disposition = disposition
         self._selection = selection
     }
 
     public var body: some View {
+        Group {
+            switch disposition {
+            case .reglages: reglages
+            case .serree: serree
+            }
+        }
+        .focusable(interactions: .activate)
+        .focusEffectDisabled()
+        .onKeyPress(.leftArrow) { deplacer(-1) }
+        .onKeyPress(.rightArrow) { deplacer(1) }
+    }
+
+    private var reglages: some View {
         HStack(spacing: Jetons.espace1) {
             ForEach(onglets, id: \.valeur) { onglet in
                 BoutonDOnglet(onglet: onglet, choisi: onglet.valeur == selection) { selection = onglet.valeur }
@@ -656,12 +677,80 @@ public struct BarreDesOnglets<Valeur: Hashable>: View {
         .padding(.top, Jetons.espace3)
         .padding(.bottom, Jetons.espace2)
         .frame(maxWidth: .infinity)
-        .focusable(interactions: .activate)
-        .focusEffectDisabled()
-        .onKeyPress(.leftArrow) { deplacer(-1) }
-        .onKeyPress(.rightArrow) { deplacer(1) }
     }
 
+    private var serree: some View {
+        ViewThatFits(in: .horizontal) {
+            rangeeSerree(nomsDesAutres: true)
+            rangeeSerree(nomsDesAutres: false)
+        }
+        .padding(Jetons.espace1)
+    }
+
+    private func rangeeSerree(nomsDesAutres: Bool) -> some View {
+        RepartitionJointive {
+            ForEach(onglets, id: \.valeur) { onglet in
+                let choisi = onglet.valeur == selection
+                OngletSerre(onglet: onglet, choisi: choisi, avecNom: nomsDesAutres || choisi) { selection = onglet.valeur }
+            }
+        }
+    }
+
+    private struct OngletSerre: View {
+        let onglet: Onglet
+        let choisi: Bool
+        let avecNom: Bool
+        let choisir: () -> Void
+        @State private var survole = false
+        @Environment(\.couleursSynseria) private var c
+
+        var body: some View {
+            Button(action: choisir) {
+                VStack(spacing: Jetons.espace1) {
+                    Image(systemName: onglet.symbole)
+                        .font(.system(size: Jetons.tailleIcone))
+                        .frame(height: Jetons.tailleIcone)
+                    if avecNom { Text(onglet.libelle).font(Jetons.typoMicro.font).lineLimit(1).fixedSize() }
+                }
+                .foregroundStyle((choisi ? c.accentTexte : c.encre2).couleur)
+                .padding(.horizontal, Jetons.espace2)
+                .frame(maxWidth: .infinity)
+                .frame(height: Jetons.hauteurOngletSerre)
+                .background((choisi ? c.selection : survole ? c.survol : c.survol.voile(0)).couleur,
+                            in: .rect(cornerRadius: Jetons.rayon2, style: .circular))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .onHover { survole = $0 }
+            .curseurDeClic(true)
+            .help(onglet.libelle)
+            .accessibilityLabel(onglet.libelle)
+            .accessibilityAddTraits(choisi ? [.isButton, .isSelected] : .isButton)
+        }
+    }
+
+    /// Des tuiles jointives : chacune à sa largeur naturelle, le reste de la largeur offerte réparti à
+    /// parts égales ; jamais en dessous de la somme des largeurs naturelles.
+    private struct RepartitionJointive: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let naturelles = subviews.map { $0.sizeThatFits(.unspecified) }
+            let somme = naturelles.reduce(0) { $0 + $1.width }
+            let offerte = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? somme
+            return CGSize(width: max(somme, offerte), height: naturelles.map(\.height).max() ?? 0)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            let naturelles = subviews.map { $0.sizeThatFits(.unspecified).width }
+            let reste = max(0, bounds.width - naturelles.reduce(0, +)) / CGFloat(max(subviews.count, 1))
+            var x = bounds.minX
+            for (sous, largeur) in zip(subviews, naturelles) {
+                sous.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
+                           proposal: ProposedViewSize(width: largeur + reste, height: bounds.height))
+                x += largeur + reste
+            }
+        }
+    }
     private func deplacer(_ pas: Int) -> KeyPress.Result {
         guard let rang = onglets.firstIndex(where: { $0.valeur == selection }), onglets.indices.contains(rang + pas) else { return .handled }
         selection = onglets[rang + pas].valeur

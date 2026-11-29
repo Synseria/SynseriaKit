@@ -236,8 +236,8 @@ public struct RangeeReglage<Controle: View>: View {
     }
 }
 
-/// Le bouton « supprimer » d'une rangée de réglages : la corbeille en encre secondaire, `danger` au
-/// survol. Sur macOS, `.onDelete` dans un `Form` n'offre ni geste ni bouton.
+/// Le bouton « supprimer » (une rangée de réglages, le pied d'un inspecteur) : la corbeille en encre
+/// secondaire, `danger` au survol, sur la cible et le voile d'un `BoutonIcone` (`hauteur-controle`). Sur macOS, `.onDelete` dans un `Form` n'offre ni geste ni bouton.
 public struct BoutonSupprimer: View {
     public let aide: String
     public let action: () -> Void
@@ -252,12 +252,10 @@ public struct BoutonSupprimer: View {
     public var body: some View {
         Button(role: .destructive, action: action) {
             Image(systemName: "trash")
-                .font(.system(size: Jetons.tailleIcone))
                 .foregroundStyle((survole ? c.danger : c.encre2).couleur)
         }
-        .buttonStyle(.plain)
+        .boutonIcone()
         .onHover { survole = $0 }
-        .curseurDeClic(true)
         .help(aide)
         .accessibilityLabel(aide)
     }

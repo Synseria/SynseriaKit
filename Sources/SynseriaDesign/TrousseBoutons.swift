@@ -87,31 +87,49 @@ extension Jetons.Couleurs {
 }
 
 /// Le bouton principal d'une zone : plein `accent`. Un seul par zone.
+/// `etire` (les quatre boutons à libellé) : la largeur offerte, jamais moins que le libellé ; un libellé
+/// à `Spacer` (glyphe et nom à gauche, touche à droite) s'y étale. Dans un panneau, un bouton à libellé s'étire.
 public struct BoutonPrincipal: ButtonStyle {
-    public init() {}
+    public var etire = false
 
-    public func makeBody(configuration: Configuration) -> some View { CorpsDeBouton(configuration: configuration, rang: .principal) }
+    public init(etire: Bool = false) {
+        self.etire = etire
+    }
+
+    public func makeBody(configuration: Configuration) -> some View { CorpsDeBouton(configuration: configuration, rang: .principal, etire: etire) }
 }
 
 /// Le bouton secondaire : la fenêtre et son filet. Un geste destructif n'est jamais bordé.
 public struct BoutonBorde: ButtonStyle {
-    public init() {}
+    public var etire = false
 
-    public func makeBody(configuration: Configuration) -> some View { CorpsDeBouton(configuration: configuration, rang: .borde) }
+    public init(etire: Bool = false) {
+        self.etire = etire
+    }
+
+    public func makeBody(configuration: Configuration) -> some View { CorpsDeBouton(configuration: configuration, rang: .borde, etire: etire) }
 }
 
 /// Le bouton tertiaire (« Annuler ») : un lien, l'accent en texte, sans bord.
 public struct BoutonTertiaire: ButtonStyle {
-    public init() {}
+    public var etire = false
 
-    public func makeBody(configuration: Configuration) -> some View { CorpsDeBouton(configuration: configuration, rang: .tertiaire) }
+    public init(etire: Bool = false) {
+        self.etire = etire
+    }
+
+    public func makeBody(configuration: Configuration) -> some View { CorpsDeBouton(configuration: configuration, rang: .tertiaire, etire: etire) }
 }
 
 /// Le bouton destructif : plein `danger`. Jamais l'action par défaut : ⏎ ne détruit rien.
 public struct BoutonDestructif: ButtonStyle {
-    public init() {}
+    public var etire = false
 
-    public func makeBody(configuration: Configuration) -> some View { CorpsDeBouton(configuration: configuration, rang: .destructif) }
+    public init(etire: Bool = false) {
+        self.etire = etire
+    }
+
+    public func makeBody(configuration: Configuration) -> some View { CorpsDeBouton(configuration: configuration, rang: .destructif, etire: etire) }
 }
 
 /// Le bouton rond : plein `accent`, une icône seule, de `hauteur-controle` de diamètre.
@@ -140,9 +158,25 @@ extension View {
     }
 }
 
+/// Pose son contenu à la largeur offerte, jamais en dessous de sa largeur naturelle (que `frame` ne sait
+/// pas dire quand le contenu porte un `Spacer`).
+private struct LargeurAuMoins: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let sous = subviews.first else { return .zero }
+        let naturelle = sous.sizeThatFits(.unspecified)
+        let offerte = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? naturelle.width
+        return CGSize(width: max(naturelle.width, offerte), height: naturelle.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+}
+
 private struct CorpsDeBouton: View {
     let configuration: ButtonStyleConfiguration
     let rang: RangDeBouton
+    var etire = false
     @Environment(\.isEnabled) private var actif
     @Environment(\.isFocused) private var focalise
     @Environment(\.etatImpose) private var impose
@@ -173,6 +207,12 @@ private struct CorpsDeBouton: View {
             .animation(Jetons.courbeStandard.animation(Jetons.dureeRapide), value: aspect)
     }
 
+    /// Le libellé à sa largeur naturelle, ou, étiré, à la largeur offerte au moins égale à la sienne.
+    @ViewBuilder private var libelleDeTexte: some View {
+        let texte = configuration.label.font(Jetons.typoCorps.font).lineLimit(1)
+        if etire { LargeurAuMoins { texte } } else { texte.fixedSize() }
+    }
+
     @ViewBuilder private var libelle: some View {
         switch rang {
         case .icone, .rond:
@@ -184,10 +224,7 @@ private struct CorpsDeBouton: View {
         default:
             // Un libellé de bouton ne se coupe jamais : la rangée cède sa place, pas le bouton. Le
             // filet compte dans la largeur, posé ou non (`.b` : bordure transparente).
-            configuration.label
-                .font(Jetons.typoCorps.font)
-                .lineLimit(1)
-                .fixedSize()
+            libelleDeTexte
                 .padding(.horizontal, (rang == .tertiaire ? Jetons.espace2 : Jetons.espace3) + Jetons.epaisseurFilet)
                 .frame(height: Jetons.hauteurControle)
         }
