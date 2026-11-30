@@ -639,8 +639,8 @@ public struct BarreDesOnglets<Valeur: Hashable>: View {
 
     /// `reglages` : onglets de `largeur-nav / 2`, écartés (la fenêtre de réglages). `serree` : une piste
     /// creuse aux coins doux où seul l'onglet choisi montre son nom, à côté de son glyphe et sur toute la
-    /// place restante ; les autres sont des cases de glyphe seul, `hauteur-controle` de haut (un sélecteur
-    /// de domaines dans une colonne). Si le nom ne tient pas, les cases éteintes se resserrent.
+    /// place restante ; les autres sont des cases de glyphe seul (un sélecteur de domaines dans une colonne).
+    /// Chaque case a `espace-2` de padding sur x et sur y : sa taille découle de son contenu.
     public enum Disposition: Sendable { case reglages, serree }
 
     public let onglets: [Onglet]
@@ -684,18 +684,15 @@ public struct BarreDesOnglets<Valeur: Hashable>: View {
     private var serree: some View {
         // Le rayon de la piste = celui des cases + sa marge, pour des coins concentriques.
         let marge = Jetons.espace1 / 2
-        return ViewThatFits(in: .horizontal) {
-            rangeeSerree(largeurEteinte: Jetons.hauteurControle * 3 / 2)
-            rangeeSerree(largeurEteinte: Jetons.hauteurControle)
-        }
+        return rangeeSerree
         .padding(marge)
         .background(c.creux.couleur, in: .rect(cornerRadius: Jetons.rayon1 + marge, style: .circular))
     }
 
-    private func rangeeSerree(largeurEteinte: CGFloat) -> some View {
+    private var rangeeSerree: some View {
         HStack(spacing: Jetons.espace1 / 2) {
             ForEach(onglets, id: \.valeur) { onglet in
-                OngletSerre(onglet: onglet, choisi: onglet.valeur == selection, largeurEteinte: largeurEteinte) { selection = onglet.valeur }
+                OngletSerre(onglet: onglet, choisi: onglet.valeur == selection) { selection = onglet.valeur }
             }
         }
     }
@@ -703,7 +700,6 @@ public struct BarreDesOnglets<Valeur: Hashable>: View {
     private struct OngletSerre: View {
         let onglet: Onglet
         let choisi: Bool
-        let largeurEteinte: CGFloat
         let choisir: () -> Void
         @State private var survole = false
         @Environment(\.couleursSynseria) private var c
@@ -717,8 +713,7 @@ public struct BarreDesOnglets<Valeur: Hashable>: View {
                     if choisi { Text(onglet.libelle).font(Jetons.typoCorps.font).lineLimit(1).fixedSize() }
                 }
                 .foregroundStyle((choisi ? c.accentTexte : c.encre2).couleur)
-                .padding(.horizontal, choisi ? Jetons.espace2 : 0)
-                .frame(width: choisi ? nil : largeurEteinte, height: Jetons.hauteurControle)
+                .padding(Jetons.espace2)
                 .frame(maxWidth: choisi ? .infinity : nil)
                 .background((choisi ? c.selection : survole ? c.survol : c.survol.voile(0)).couleur,
                             in: .rect(cornerRadius: Jetons.rayon1, style: .circular))
