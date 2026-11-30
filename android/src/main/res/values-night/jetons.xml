@@ -79,7 +79,6 @@
     <dimen name="syn_decalage_focus">2dp</dimen>
     <dimen name="syn_hauteur_rangee">36dp</dimen>
     <dimen name="syn_hauteur_controle">28dp</dimen>
-    <dimen name="syn_hauteur_onglet_serre">48dp</dimen>
     <dimen name="syn_hauteur_case">24dp</dimen>
     <dimen name="syn_hauteur_piste">4dp</dimen>
     <dimen name="syn_diametre_rond">20dp</dimen>

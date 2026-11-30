@@ -98,8 +98,6 @@ public enum Jetons {
     public static let hauteurRangee: CGFloat = 36
     /// bouton, onglet rond, sous-onglet
     public static let hauteurControle: CGFloat = 28
-    /// onglet d'une barre serrée : glyphe au-dessus du nom (domaines d'une colonne)
-    public static let hauteurOngletSerre: CGFloat = 48
     /// interrupteur, badge, segment
     public static let hauteurCase: CGFloat = 24
     /// piste d'un curseur
