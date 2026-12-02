@@ -1,8 +1,8 @@
 // Engendré par Synseria-Design — jamais édité à la main : https://github.com/Synseria/SynseriaKit
 import SwiftUI
 
-// Les choix de la trousse : interrupteur, case ronde et radio, segmentés, onglets ronds, puces, barre
-// des onglets de réglages. Un groupe est un seul arrêt de Tab ; les flèches déplacent le choix.
+// Les choix de la trousse : interrupteur, segmenté, case ronde et radio, puces, barre des onglets de
+// réglages. Un groupe est un seul arrêt de Tab ; les flèches déplacent le choix.
 
 // MARK: - L'interrupteur
 
@@ -109,37 +109,77 @@ private struct PisteDInterrupteur: ButtonStyle {
 
 // MARK: - Le segmenté
 
-/// Le segmenté à libellés (`.sg`) : une pilule sur la fenêtre et son filet, des crans de
-/// `hauteur-case`, le choisi sur le fond du choix, l'accent en texte. Un seul arrêt de Tab, les
-/// flèches déplacent le choix.
-public struct SegmenteTexte<Valeur: Hashable>: View {
+/// Le segmenté (`.sg`), le sélecteur par défaut de la trousse : un choix parmi quelques options, sur une
+/// piste creuse aux coins doux ; le cran choisi sur le fond du choix, l'accent en texte. Une option qui
+/// porte un symbole ne montre son libellé que choisie, les autres leur symbole seul (le libellé en
+/// infobulle). Une option indisponible garde sa place, grisée, jamais choisie et sautée par les flèches,
+/// sa raison en infobulle. Un seul arrêt de Tab ; les flèches déplacent le choix.
+public struct Segmente<Valeur: Hashable>: View {
+    public struct Option {
+        public let valeur: Valeur
+        public let libelle: String
+        public var symbole: String?
+        /// L'infobulle du cran : la raison d'une option indisponible, sinon un détail.
+        public var aide: String?
+        public var disponible: Bool
+        /// Un nombre après le libellé (`.compte`), en chiffres tabulaires.
+        public var compte: String?
+        /// Le raccourci de l'option, dit en touche après son libellé.
+        public var touche: String?
+
+        public init(valeur: Valeur, libelle: String, symbole: String? = nil, aide: String? = nil, disponible: Bool = true,
+                    compte: String? = nil, touche: String? = nil) {
+            (self.valeur, self.libelle, self.symbole, self.aide) = (valeur, libelle, symbole, aide)
+            (self.disponible, self.compte, self.touche) = (disponible, compte, touche)
+        }
+    }
+
     public let titre: String
-    public let options: [(valeur: Valeur, libelle: String)]
+    public let options: [Option]
+    public var taille: TailleDeSegmente
+    /// Toute la largeur offerte (`.sg.etire`) : des crans égaux tant que chacun y tient ; avec des
+    /// symboles, le choisi prend la place que les autres laissent.
+    public var etire: Bool
+    /// Faux : les symboles seuls, le choisi compris, chaque libellé en infobulle (`.sg.symboles` : une
+    /// place trop étroite pour un nom).
+    public var libelleDuChoisi: Bool
     @Binding public var selection: Valeur
 
-    public init(titre: String, options: [(valeur: Valeur, libelle: String)], selection: Binding<Valeur>) {
+    public init(titre: String, options: [Option], taille: TailleDeSegmente = .compacte, etire: Bool = false,
+                libelleDuChoisi: Bool = true, selection: Binding<Valeur>) {
         self.titre = titre
         self.options = options
+        self.taille = taille
+        self.etire = etire
+        self.libelleDuChoisi = libelleDuChoisi
         self._selection = selection
     }
     @Environment(\.couleursSynseria) private var c
     @FocusState private var focalise: Bool
 
     public var body: some View {
-        HStack(spacing: Jetons.espace1) {
+        let symboles = options.contains { $0.symbole != nil }
+        RangeeDeSegmente(espacement: Self.marge, etire: etire,
+                         auChoisi: symboles && libelleDuChoisi ? options.firstIndex { $0.valeur == selection } : nil) {
             ForEach(options, id: \.valeur) { option in
-                let choisi = option.valeur == selection
-                Button(option.libelle) { selection = option.valeur }
-                    .buttonStyle(CranDeSegment(choisi: choisi, anneau: choisi && focalise))
-                    .focusable(false)
-                    .accessibilityAddTraits(option.valeur == selection ? .isSelected : [])
+                let choisi = option.disponible && option.valeur == selection
+                let nomme = option.symbole == nil || choisi && libelleDuChoisi
+                Button { if option.disponible { selection = option.valeur } } label: {
+                    contenu(option, nomme: nomme, choisi: choisi)
+                }
+                .buttonStyle(CranDeSegmente(choisi: choisi, anneau: choisi && focalise, taille: taille))
+                .focusable(false)
+                .disabled(!option.disponible)
+                .help(option.aide ?? (nomme ? "" : option.libelle))
+                .accessibilityLabel(option.libelle)
+                .accessibilityAddTraits(choisi ? .isSelected : [])
+                .anchorPreference(key: CadresDesCrans.self, value: .bounds) { [AnyHashable(option.valeur): $0] }
             }
         }
-        // Le filet entoure l'air du segmenté, il ne le mange pas (`.sg` : bordure, puis padding).
-        .padding(Jetons.espace1 + Jetons.epaisseurFilet)
-        .background(c.fondFenetre.couleur, in: .capsule)
-        .overlay { Capsule().strokeBorder(c.filet.couleur, lineWidth: Jetons.epaisseurFilet) }
-        // L'anneau entoure le cran choisi, que les flèches déplacent (`.sg button:focus-visible`).
+        .padding(Self.marge)
+        // Le rayon de la piste = celui des crans + sa marge, pour des coins concentriques.
+        .background(c.creux.couleur, in: .rect(cornerRadius: Jetons.rayon1 + Self.marge, style: .circular))
+        // ←→ déplacent le cran choisi lui-même, qui porte l'anneau ; au clic, le champ en cours garde le clavier.
         .focusable(interactions: .activate)
         .focused($focalise)
         .focusEffectDisabled()
@@ -149,25 +189,119 @@ public struct SegmenteTexte<Valeur: Hashable>: View {
         .accessibilityLabel(titre)
     }
 
+    /// La marge de la piste autour des crans, et leur écart.
+    private static var marge: CGFloat { Jetons.espace1 / 2 }
+
+    private func contenu(_ option: Option, nomme: Bool, choisi: Bool) -> some View {
+        let typo = taille == .barre ? Jetons.typoCorps : Jetons.typoMeta
+        return HStack(spacing: taille == .barre ? Jetons.espace2 : Jetons.espace1) {
+            if let symbole = option.symbole {
+                Image(systemName: symbole)
+                    .font(taille == .barre ? .system(size: Jetons.tailleIcone) : typo.font)
+                    .frame(height: taille == .barre ? Jetons.tailleIcone : typo.interligne)
+            }
+            if nomme {
+                Text(option.libelle)
+                if let compte = option.compte {
+                    Text(compte).monospacedDigit().foregroundStyle(choisi ? AnyShapeStyle(.foreground) : AnyShapeStyle(c.encre3.couleur))
+                }
+                // La touche déborde sur l'air du cran, sans le grandir.
+                if let touche = option.touche { ToucheDeClavier(touche: touche).frame(height: typo.interligne) }
+            }
+        }
+        .font(typo.font)
+        .lineLimit(1)
+        .minimumScaleFactor(Jetons.typoMicro.taille / typo.taille)
+    }
+
     private func deplacer(_ pas: Int) -> KeyPress.Result {
-        guard let index = options.firstIndex(where: { $0.valeur == selection }),
-              options.indices.contains(index + pas) else { return .handled }
-        selection = options[index + pas].valeur
+        let disponibles = options.filter(\.disponible)
+        guard let rang = disponibles.firstIndex(where: { $0.valeur == selection }) else { return .ignored }
+        if disponibles.indices.contains(rang + pas) { selection = disponibles[rang + pas].valeur }
         return .handled
     }
 }
 
-private struct CranDeSegment: ButtonStyle {
+/// La taille d'un segmenté. `compacte` : dans un panneau, un inspecteur, une rangée de réglage, au corps
+/// `meta`, des crans de `hauteur-case` (`.sg`). `barre` : une barre d'en-tête (les domaines d'une app), au
+/// corps courant, des crans de `hauteur-rangee` (`.sg.barre`).
+public enum TailleDeSegmente: Sendable { case compacte, barre }
+
+/// Le cadre de chaque cran d'un segmenté, par sa valeur : une app y pose ce qu'elle seule dessine sur un
+/// cran (`overlayPreferenceValue`).
+public struct CadresDesCrans: PreferenceKey {
+    public static var defaultValue: [AnyHashable: Anchor<CGRect>] { [:] }
+    public static func reduce(value: inout [AnyHashable: Anchor<CGRect>], nextValue: () -> [AnyHashable: Anchor<CGRect>]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// La rangée des crans d'un segmenté : chacun à sa largeur ; étirée, la largeur offerte se partage.
+public struct RangeeDeSegmente: Layout {
+    public var espacement: CGFloat
+    public var etire: Bool
+    /// Le rang du cran qui prend la place laissée (un segmenté à symboles) ; nil : des crans égaux.
+    public var auChoisi: Int?
+
+    public init(espacement: CGFloat, etire: Bool, auChoisi: Int?) {
+        (self.espacement, self.etire, self.auChoisi) = (espacement, etire, auChoisi)
+    }
+
+    /// La largeur de chaque cran sur une rangée de `total` points (nil : chacun à son besoin). Égaux tant
+    /// que chacun y tient (ou le reste au choisi), sinon chacun à son besoin et le reste partagé ; une
+    /// rangée trop courte les réduit tous en proportion.
+    public static func largeurs(besoins: [CGFloat], total: CGFloat?, espacement: CGFloat, auChoisi: Int?) -> [CGFloat] {
+        guard let total, !besoins.isEmpty else { return besoins }
+        let place = max(0, total - espacement * CGFloat(besoins.count - 1))
+        let somme = besoins.reduce(0, +)
+        guard somme <= place else { return besoins.map { somme > 0 ? $0 * place / somme : 0 } }
+        if let auChoisi, besoins.indices.contains(auChoisi) {
+            return besoins.indices.map { $0 == auChoisi ? besoins[$0] + place - somme : besoins[$0] }
+        }
+        let egale = place / CGFloat(besoins.count)
+        if besoins.allSatisfy({ $0 <= egale }) { return besoins.map { _ in egale } }
+        return besoins.map { $0 + (place - somme) / CGFloat(besoins.count) }
+    }
+
+    private func mesures(_ crans: Subviews, largeur: CGFloat?) -> (largeurs: [CGFloat], hauteur: CGFloat) {
+        let ideales = crans.map { $0.sizeThatFits(.unspecified) }
+        let largeurs = Self.largeurs(besoins: ideales.map(\.width), total: etire ? largeur : nil, espacement: espacement,
+                                     auChoisi: auChoisi)
+        return (largeurs, ideales.map(\.height).max() ?? 0)
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let (largeurs, hauteur) = mesures(subviews, largeur: proposal.width)
+        return CGSize(width: largeurs.reduce(0, +) + espacement * CGFloat(max(0, largeurs.count - 1)), height: hauteur)
+    }
+
+    public func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let (largeurs, _) = mesures(subviews, largeur: bounds.width)
+        var x = bounds.minX
+        for (cran, largeur) in zip(subviews, largeurs) {
+            cran.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: largeur, height: bounds.height))
+            x += largeur + espacement
+        }
+    }
+}
+
+/// Un cran de segmenté : le fond du choix et l'accent en texte choisi, l'encre secondaire sinon ; le
+/// survol, puis le fond du choix sous la pression.
+private struct CranDeSegmente: ButtonStyle {
     let choisi: Bool
     /// Le segmenté a le focus : l'anneau sur le cran choisi.
     let anneau: Bool
+    let taille: TailleDeSegmente
 
-    func makeBody(configuration: Configuration) -> some View { Corps(configuration: configuration, choisi: choisi, anneau: anneau) }
+    func makeBody(configuration: Configuration) -> some View {
+        Corps(configuration: configuration, choisi: choisi, anneau: anneau, taille: taille)
+    }
 
     private struct Corps: View {
         let configuration: ButtonStyleConfiguration
         let choisi: Bool
         let anneau: Bool
+        let taille: TailleDeSegmente
         @Environment(\.isEnabled) private var actif
         @Environment(\.etatImpose) private var impose
         @Environment(\.couleursSynseria) private var c
@@ -178,15 +312,15 @@ private struct CranDeSegment: ButtonStyle {
         private var presse: Bool { actif && (impose?.presse ?? configuration.isPressed) }
 
         var body: some View {
+            let forme = RoundedRectangle(cornerRadius: Jetons.rayon1, style: .circular)
             configuration.label
-                .font(Jetons.typoCorps.font)
-                .fixedSize()
                 .foregroundStyle((choisi ? c.accentTexte : survole || presse ? c.encre : c.encre2).couleur)
-                .padding(.horizontal, Jetons.espace3)
-                .frame(height: Jetons.hauteurCase)
-                .background(fond, in: .capsule)
-                .anneauDeFocus(Capsule(), visible: actif && choisi && (impose?.focus ?? anneau))
-                .contentShape(.capsule)
+                .padding(.horizontal, Jetons.espace2)
+                .frame(maxWidth: .infinity)
+                .frame(height: taille == .barre ? Jetons.hauteurRangee : Jetons.hauteurCase)
+                .background(fond, in: forme)
+                .anneauDeFocus(forme, visible: actif && choisi && (impose?.focus ?? anneau))
+                .contentShape(forme)
                 // Le grisé d'un tout, comme `opacity` en CSS : sans groupe, chaque couche pâlit sur l'autre.
                 .compositingGroup()
                 .opacity(actif ? 1 : Jetons.opaciteDesactive)
@@ -198,116 +332,6 @@ private struct CranDeSegment: ButtonStyle {
         private var fond: Color {
             if choisi || presse { return c.selection.couleur }
             return survole ? c.survol.couleur : .clear
-        }
-    }
-}
-
-// MARK: - Les onglets ronds
-
-/// Un choix parmi quelques icônes (`.tab`) : des ronds de `hauteur-controle`, le choisi plein
-/// `accent`. Grisé, un onglet garde sa place et rien n'y paraît choisi. Un seul arrêt de Tab.
-public struct SegmentePlat<Valeur: Hashable>: View {
-    public struct Option {
-        public let valeur: Valeur
-        public let titre: String
-        public let symbole: String
-        public var aide: String?
-        public var disponible = true
-
-        public init(valeur: Valeur, titre: String, symbole: String, aide: String? = nil, disponible: Bool = true) {
-            (self.valeur, self.titre, self.symbole, self.aide, self.disponible) = (valeur, titre, symbole, aide, disponible)
-        }
-    }
-
-    public let titre: String
-    public let options: [Option]
-    @Binding public var selection: Valeur
-
-    public init(titre: String, options: [Option], selection: Binding<Valeur>) {
-        self.titre = titre
-        self.options = options
-        self._selection = selection
-    }
-    @FocusState private var focalise: Bool
-
-    public var body: some View {
-        HStack(spacing: Jetons.espace1) {
-            ForEach(options, id: \.valeur) { option in
-                let choisie = option.disponible && option.valeur == selection
-                Button { selection = option.valeur } label: {
-                    Label(option.titre, systemImage: option.symbole)
-                }
-                .buttonStyle(OngletRond(choisi: choisie, anneau: choisie && focalise))
-                .focusable(false)
-                .disabled(!option.disponible)
-                .help(option.aide ?? option.titre)
-                .accessibilityAddTraits(choisie ? .isSelected : [])
-            }
-        }
-        // ←→ déplacent le cran choisi lui-même, qui porte l'anneau ; au clic, le champ en cours
-        // garde le clavier.
-        .focusable(interactions: .activate)
-        .focused($focalise)
-        .focusEffectDisabled()
-        .onKeyPress(.leftArrow) { deplacer(-1) }
-        .onKeyPress(.rightArrow) { deplacer(1) }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(titre)
-    }
-
-    private func deplacer(_ pas: Int) -> KeyPress.Result {
-        let disponibles = options.filter(\.disponible)
-        guard let index = disponibles.firstIndex(where: { $0.valeur == selection }) else { return .ignored }
-        let suivant = index + pas
-        if disponibles.indices.contains(suivant) { selection = disponibles[suivant].valeur }
-        return .handled
-    }
-}
-
-/// Un onglet rond : plein `accent` choisi, l'encre secondaire sinon, le voile de l'encre au survol et
-/// à la pression (`.tab`).
-private struct OngletRond: ButtonStyle {
-    let choisi: Bool
-    /// Les onglets ont le focus : l'anneau sur l'onglet choisi.
-    let anneau: Bool
-
-    func makeBody(configuration: Configuration) -> some View { Corps(configuration: configuration, choisi: choisi, anneau: anneau) }
-
-    private struct Corps: View {
-        let configuration: ButtonStyleConfiguration
-        let choisi: Bool
-        let anneau: Bool
-        @Environment(\.isEnabled) private var actif
-        @Environment(\.etatImpose) private var impose
-        @Environment(\.couleursSynseria) private var c
-        @State private var survoleALaSouris = false
-
-        // Grisé, rien ne réagit (`pointer-events:none`).
-        private var survole: Bool { actif && (impose?.survole ?? survoleALaSouris) }
-        private var presse: Bool { actif && (impose?.presse ?? configuration.isPressed) }
-
-        var body: some View {
-            configuration.label
-                .labelStyle(.iconOnly)
-                .font(.system(size: Jetons.tailleIcone))
-                .foregroundStyle((choisi ? c.texteSurAccent : survole || presse ? c.encre : c.encre2).couleur)
-                .frame(width: Jetons.hauteurControle, height: Jetons.hauteurControle)
-                .background(fond.couleur, in: .circle)
-                .anneauDeFocus(Circle(), visible: actif && choisi && (impose?.focus ?? anneau))
-                .contentShape(.circle)
-                .scaleEffect(presse ? Jetons.echellePressee : 1)
-                // Le grisé d'un tout, comme `opacity` en CSS : sans groupe, chaque couche pâlit sur l'autre.
-                .compositingGroup()
-                .opacity(actif ? 1 : Jetons.opaciteDesactive)
-                .onHover { survoleALaSouris = $0 }
-                .curseurDeClic(actif)
-                .animation(Jetons.courbeStandard.animation(Jetons.dureeRapide), value: survole)
-        }
-
-        private var fond: Jetons.RVB {
-            if choisi { return presse ? c.accentPresse : c.accent }
-            if presse { return c.rvb(.voileDePression) }
-            return survole ? c.rvb(.voileDeSurvol) : c.encre.voile(0)
         }
     }
 }
@@ -637,38 +661,15 @@ public struct BarreDesOnglets<Valeur: Hashable>: View {
         }
     }
 
-    /// `reglages` : onglets de `largeur-nav / 2`, écartés (la fenêtre de réglages). `serree` : une piste
-    /// creuse aux coins doux où seul l'onglet choisi montre son nom, à côté de son glyphe et sur toute la
-    /// place restante ; les autres sont des cases de glyphe seul (un sélecteur de domaines dans une colonne).
-    /// Chaque case a `espace-2` de padding sur x et sur y : sa taille découle de son contenu.
-    public enum Disposition: Sendable { case reglages, serree }
-
     public let onglets: [Onglet]
-    public var disposition: Disposition = .reglages
     @Binding public var selection: Valeur
 
-    public init(onglets: [Onglet], disposition: Disposition = .reglages, selection: Binding<Valeur>) {
+    public init(onglets: [Onglet], selection: Binding<Valeur>) {
         self.onglets = onglets
-        self.disposition = disposition
         self._selection = selection
     }
 
     public var body: some View {
-        Group {
-            switch disposition {
-            case .reglages: reglages
-            case .serree: serree
-            }
-        }
-        .focusable(interactions: .activate)
-        .focusEffectDisabled()
-        .onKeyPress(.leftArrow) { deplacer(-1) }
-        .onKeyPress(.rightArrow) { deplacer(1) }
-    }
-
-    @Environment(\.couleursSynseria) private var c
-
-    private var reglages: some View {
         HStack(spacing: Jetons.espace1) {
             ForEach(onglets, id: \.valeur) { onglet in
                 BoutonDOnglet(onglet: onglet, choisi: onglet.valeur == selection) { selection = onglet.valeur }
@@ -679,54 +680,10 @@ public struct BarreDesOnglets<Valeur: Hashable>: View {
         .padding(.top, Jetons.espace3)
         .padding(.bottom, Jetons.espace2)
         .frame(maxWidth: .infinity)
-    }
-
-    private var serree: some View {
-        // Le rayon de la piste = celui des cases + sa marge, pour des coins concentriques.
-        let marge = Jetons.espace1 / 2
-        return rangeeSerree
-        .padding(marge)
-        .background(c.creux.couleur, in: .rect(cornerRadius: Jetons.rayon1 + marge, style: .circular))
-    }
-
-    private var rangeeSerree: some View {
-        HStack(spacing: Jetons.espace1 / 2) {
-            ForEach(onglets, id: \.valeur) { onglet in
-                OngletSerre(onglet: onglet, choisi: onglet.valeur == selection) { selection = onglet.valeur }
-            }
-        }
-    }
-
-    private struct OngletSerre: View {
-        let onglet: Onglet
-        let choisi: Bool
-        let choisir: () -> Void
-        @State private var survole = false
-        @Environment(\.couleursSynseria) private var c
-
-        var body: some View {
-            Button(action: choisir) {
-                HStack(spacing: Jetons.espace2) {
-                    Image(systemName: onglet.symbole)
-                        .font(.system(size: Jetons.tailleIcone))
-                        .frame(height: Jetons.tailleIcone)
-                    if choisi { Text(onglet.libelle).font(Jetons.typoCorps.font).lineLimit(1).fixedSize() }
-                }
-                .foregroundStyle((choisi ? c.accentTexte : c.encre2).couleur)
-                .padding(Jetons.espace2)
-                .frame(maxWidth: choisi ? .infinity : nil)
-                .background((choisi ? c.selection : survole ? c.survol : c.survol.voile(0)).couleur,
-                            in: .rect(cornerRadius: Jetons.rayon1, style: .circular))
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .focusable(false)
-            .onHover { survole = $0 }
-            .curseurDeClic(true)
-            .help(onglet.libelle)
-            .accessibilityLabel(onglet.libelle)
-            .accessibilityAddTraits(choisi ? [.isButton, .isSelected] : .isButton)
-        }
+        .focusable(interactions: .activate)
+        .focusEffectDisabled()
+        .onKeyPress(.leftArrow) { deplacer(-1) }
+        .onKeyPress(.rightArrow) { deplacer(1) }
     }
 
     private func deplacer(_ pas: Int) -> KeyPress.Result {

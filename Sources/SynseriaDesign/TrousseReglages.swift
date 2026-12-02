@@ -474,8 +474,9 @@ public struct DonneesEnvoyees: View {
         let texte = voirLeDernier ? dernier : prochain
         VStack(alignment: .leading, spacing: Jetons.espace3) {
             HStack {
-                SegmenteTexte(titre: libelles.voirLesDonnees,
-                              options: [(false, libelles.prochainEnvoi), (true, libelles.dernierEnvoi)], selection: $voirLeDernier)
+                Segmente(titre: libelles.voirLesDonnees,
+                         options: [.init(valeur: false, libelle: libelles.prochainEnvoi), .init(valeur: true, libelle: libelles.dernierEnvoi)],
+                         selection: $voirLeDernier)
                     .fixedSize()
                 Spacer()
                 Button(copie ? libelles.copie : libelles.copier) { copier(texte) }
@@ -516,7 +517,8 @@ private struct SectionDeMiseAJour: View {
     var body: some View {
         SectionCompacte(titre: libelles.miseAJour) {
             RangeeReglage(titre: libelles.canal, aide: libelles.canalAide) {
-                SegmenteTexte(titre: libelles.canal, options: [(false, libelles.stable), (true, libelles.beta)], selection: miseAJour.beta)
+                Segmente(titre: libelles.canal, options: [.init(valeur: false, libelle: libelles.stable), .init(valeur: true, libelle: libelles.beta)],
+                         selection: miseAJour.beta)
             }
             LigneDeMiseAJour(miseAJour: miseAJour, libelles: libelles)
         }
