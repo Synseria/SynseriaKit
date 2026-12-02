@@ -160,7 +160,8 @@ public struct Segmente<Valeur: Hashable>: View {
     public var body: some View {
         let symboles = options.contains { $0.symbole != nil }
         RangeeDeSegmente(espacement: Self.marge, etire: etire,
-                         auChoisi: symboles && libelleDuChoisi ? options.firstIndex { $0.valeur == selection } : nil) {
+                         auChoisi: symboles && libelleDuChoisi ? options.firstIndex { $0.valeur == selection } : nil,
+                         air: Jetons.espace2) {
             ForEach(options, id: \.valeur) { option in
                 let choisi = option.disponible && option.valeur == selection
                 let nomme = option.symbole == nil || choisi && libelleDuChoisi
@@ -242,31 +243,40 @@ public struct RangeeDeSegmente: Layout {
     public var etire: Bool
     /// Le rang du cran qui prend la place laissée (un segmenté à symboles) ; nil : des crans égaux.
     public var auChoisi: Int?
+    /// L'air qu'un cran ajoute à son contenu quand la place le permet, et qu'il rend avant que son libellé
+    /// ne se coupe.
+    public var air: CGFloat
 
-    public init(espacement: CGFloat, etire: Bool, auChoisi: Int?) {
-        (self.espacement, self.etire, self.auChoisi) = (espacement, etire, auChoisi)
+    public init(espacement: CGFloat, etire: Bool, auChoisi: Int?, air: CGFloat = 0) {
+        (self.espacement, self.etire, self.auChoisi, self.air) = (espacement, etire, auChoisi, air)
     }
 
-    /// La largeur de chaque cran sur une rangée de `total` points (nil : chacun à son besoin). Égaux tant
-    /// que chacun y tient (ou le reste au choisi), sinon chacun à son besoin et le reste partagé ; une
-    /// rangée trop courte les réduit tous en proportion.
-    public static func largeurs(besoins: [CGFloat], total: CGFloat?, espacement: CGFloat, auChoisi: Int?) -> [CGFloat] {
+    /// La largeur de chaque cran sur une rangée de `total` points (nil : chacun à son besoin, air compris).
+    /// Égaux tant que chacun y tient (ou le reste au choisi), sinon chacun à son besoin et le reste partagé ;
+    /// une rangée trop courte rend d'abord l'air de chaque cran, puis les réduit tous en proportion.
+    public static func largeurs(besoins: [CGFloat], total: CGFloat?, espacement: CGFloat, auChoisi: Int?, air: CGFloat = 0) -> [CGFloat] {
         guard let total, !besoins.isEmpty else { return besoins }
-        let place = max(0, total - espacement * CGFloat(besoins.count - 1))
+        let n = CGFloat(besoins.count)
+        let place = max(0, total - espacement * (n - 1))
         let somme = besoins.reduce(0, +)
-        guard somme <= place else { return besoins.map { somme > 0 ? $0 * place / somme : 0 } }
+        guard somme <= place else {
+            //L'air rendu à parts égales, puis le reste en proportion
+            let serre = somme - air * n
+            if serre <= place { return besoins.map { $0 - (somme - place) / n } }
+            return besoins.map { serre > 0 ? ($0 - air) * place / serre : 0 }
+        }
         if let auChoisi, besoins.indices.contains(auChoisi) {
             return besoins.indices.map { $0 == auChoisi ? besoins[$0] + place - somme : besoins[$0] }
         }
-        let egale = place / CGFloat(besoins.count)
+        let egale = place / n
         if besoins.allSatisfy({ $0 <= egale }) { return besoins.map { _ in egale } }
-        return besoins.map { $0 + (place - somme) / CGFloat(besoins.count) }
+        return besoins.map { $0 + (place - somme) / n }
     }
 
     private func mesures(_ crans: Subviews, largeur: CGFloat?) -> (largeurs: [CGFloat], hauteur: CGFloat) {
         let ideales = crans.map { $0.sizeThatFits(.unspecified) }
-        let largeurs = Self.largeurs(besoins: ideales.map(\.width), total: etire ? largeur : nil, espacement: espacement,
-                                     auChoisi: auChoisi)
+        let largeurs = Self.largeurs(besoins: ideales.map { $0.width + air }, total: etire ? largeur : nil, espacement: espacement,
+                                     auChoisi: auChoisi, air: air)
         return (largeurs, ideales.map(\.height).max() ?? 0)
     }
 
@@ -315,7 +325,8 @@ private struct CranDeSegmente: ButtonStyle {
             let forme = RoundedRectangle(cornerRadius: Jetons.rayon1, style: .circular)
             configuration.label
                 .foregroundStyle((choisi ? c.accentTexte : survole || presse ? c.encre : c.encre2).couleur)
-                .padding(.horizontal, Jetons.espace2)
+                // `espace-1` de chaque côté au moins ; la rangée y ajoute l'air (`espace-2` de chaque côté en tout).
+                .padding(.horizontal, Jetons.espace1)
                 .frame(maxWidth: .infinity)
                 .frame(height: taille == .barre ? Jetons.hauteurRangee : Jetons.hauteurCase)
                 .background(fond, in: forme)
