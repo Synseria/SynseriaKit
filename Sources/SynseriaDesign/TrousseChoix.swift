@@ -113,7 +113,8 @@ private struct PisteDInterrupteur: ButtonStyle {
 /// piste creuse aux coins doux ; le cran choisi sur le fond du choix, l'accent en texte. Une option qui
 /// porte un symbole ne montre son libellé que choisie, les autres leur symbole seul (le libellé en
 /// infobulle). Une option indisponible garde sa place, grisée, jamais choisie et sautée par les flèches,
-/// sa raison en infobulle. Un seul arrêt de Tab ; les flèches déplacent le choix.
+/// sa raison en infobulle. Un seul arrêt de Tab, sans anneau : les flèches déplacent le choix, qui dit
+/// où est le clavier ; le segmenté les tient le temps de son focus (`FlechesDuChoix`).
 public struct Segmente<Valeur: Hashable>: View {
     public struct Option {
         public let valeur: Valeur
@@ -122,7 +123,8 @@ public struct Segmente<Valeur: Hashable>: View {
         /// L'infobulle du cran : la raison d'une option indisponible, sinon un détail.
         public var aide: String?
         public var disponible: Bool
-        /// Un nombre après le libellé (`.compte`), en chiffres tabulaires.
+        /// Un nombre après le libellé (`.compte`), en chiffres tabulaires ; il passe en infobulle quand
+        /// la rangée ne le tient plus, l'air des crans rendu.
         public var compte: String?
         /// Le raccourci de l'option, dit en touche après son libellé.
         public var touche: String?
@@ -155,35 +157,30 @@ public struct Segmente<Valeur: Hashable>: View {
         self._selection = selection
     }
     @Environment(\.couleursSynseria) private var c
+    @Environment(\.choixEteint) private var eteint
     @FocusState private var focalise: Bool
 
     public var body: some View {
-        let symboles = options.contains { $0.symbole != nil }
-        RangeeDeSegmente(espacement: Self.marge, etire: etire,
-                         auChoisi: symboles && libelleDuChoisi ? options.firstIndex { $0.valeur == selection } : nil,
-                         air: Jetons.espace2) {
-            ForEach(options, id: \.valeur) { option in
-                let choisi = option.disponible && option.valeur == selection
-                let nomme = option.symbole == nil || choisi && libelleDuChoisi
-                Button { if option.disponible { selection = option.valeur } } label: {
-                    contenu(option, nomme: nomme, choisi: choisi)
+        Group {
+            // Les comptes tombent après l'air des crans, jamais un libellé coupé pour garder un chiffre.
+            if options.contains(where: { $0.compte != nil }) {
+                ViewThatFits(in: .horizontal) {
+                    rangee(air: Jetons.espace2, comptes: true)
+                    rangee(air: 0, comptes: true)
+                    rangee(air: Jetons.espace2, comptes: false)
                 }
-                .buttonStyle(CranDeSegmente(choisi: choisi, anneau: choisi && focalise, taille: taille))
-                .focusable(false)
-                .disabled(!option.disponible)
-                .help(option.aide ?? (nomme ? "" : option.libelle))
-                .accessibilityLabel(option.libelle)
-                .accessibilityAddTraits(choisi ? .isSelected : [])
-                .anchorPreference(key: CadresDesCrans.self, value: .bounds) { [AnyHashable(option.valeur): $0] }
+            } else {
+                rangee(air: Jetons.espace2, comptes: true)
             }
         }
         .padding(Self.marge)
         // Le rayon de la piste = celui des crans + sa marge, pour des coins concentriques.
         .background(c.creux.couleur, in: .rect(cornerRadius: Jetons.rayon1 + Self.marge, style: .circular))
-        // ←→ déplacent le cran choisi lui-même, qui porte l'anneau ; au clic, le champ en cours garde le clavier.
+        // ←→ déplacent le cran choisi lui-même ; au clic, le champ en cours garde le clavier.
         .focusable(interactions: .activate)
         .focused($focalise)
         .focusEffectDisabled()
+        .preference(key: FlechesDuChoix.self, value: focalise)
         .onKeyPress(.leftArrow) { deplacer(-1) }
         .onKeyPress(.rightArrow) { deplacer(1) }
         .accessibilityElement(children: .contain)
@@ -193,7 +190,32 @@ public struct Segmente<Valeur: Hashable>: View {
     /// La marge de la piste autour des crans, et leur écart.
     private static var marge: CGFloat { Jetons.espace1 / 2 }
 
-    private func contenu(_ option: Option, nomme: Bool, choisi: Bool) -> some View {
+    /**
+     * Les crans sur leur rangée - `air` : celui qu'un cran ajoute à son contenu ; `comptes` faux : les comptes en infobulle
+     */
+    private func rangee(air: CGFloat, comptes: Bool) -> some View {
+        let symboles = options.contains { $0.symbole != nil }
+        return RangeeDeSegmente(espacement: Self.marge, etire: etire,
+                                auChoisi: symboles && libelleDuChoisi ? options.firstIndex { $0.valeur == selection } : nil,
+                                air: air) {
+            ForEach(options, id: \.valeur) { option in
+                let choisi = option.disponible && option.valeur == selection
+                let nomme = option.symbole == nil || choisi && libelleDuChoisi
+                Button { if option.disponible { selection = option.valeur } } label: {
+                    contenu(option, nomme: nomme, choisi: choisi, compte: comptes ? option.compte : nil)
+                }
+                .buttonStyle(CranDeSegmente(choisi: choisi, eteint: eteint, taille: taille))
+                .focusable(false)
+                .disabled(!option.disponible)
+                .help(aide(option, nomme: nomme, comptes: comptes))
+                .accessibilityLabel(option.libelle)
+                .accessibilityAddTraits(choisi ? .isSelected : [])
+                .anchorPreference(key: CadresDesCrans.self, value: .bounds) { [AnyHashable(option.valeur): $0] }
+            }
+        }
+    }
+
+    private func contenu(_ option: Option, nomme: Bool, choisi: Bool, compte: String?) -> some View {
         let typo = taille == .barre ? Jetons.typoCorps : Jetons.typoMeta
         return HStack(spacing: taille == .barre ? Jetons.espace2 : Jetons.espace1) {
             if let symbole = option.symbole {
@@ -203,7 +225,7 @@ public struct Segmente<Valeur: Hashable>: View {
             }
             if nomme {
                 Text(option.libelle)
-                if let compte = option.compte {
+                if let compte {
                     Text(compte).monospacedDigit().foregroundStyle(choisi ? AnyShapeStyle(.foreground) : AnyShapeStyle(c.encre3.couleur))
                 }
                 // La touche déborde sur l'air du cran, sans le grandir.
@@ -215,12 +237,67 @@ public struct Segmente<Valeur: Hashable>: View {
         .minimumScaleFactor(Jetons.typoMicro.taille / typo.taille)
     }
 
+    /**
+     * Infobulle d'un cran - La raison d'une option indisponible (son libellé caché, sans raison) ; sinon son compte s'il ne se voit pas, puis son détail, ou son libellé caché
+     */
+    private func aide(_ option: Option, nomme: Bool, comptes: Bool) -> String {
+        //Raison d'une option indisponible
+        guard option.disponible else { return option.aide ?? (nomme ? "" : option.libelle) }
+
+        //Compte caché, dit avec son libellé
+        let cache = option.compte.flatMap { comptes && nomme ? nil : "\(option.libelle) : \($0)" }
+
+        //Retour du compte et du détail, ou du libellé que le cran ne montre pas
+        return [cache, option.aide ?? (nomme || cache != nil ? nil : option.libelle)].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /**
+     * Gestion d'une flèche - Le choix passe au cran disponible voisin ; au bout, la touche revient au système
+     */
     private func deplacer(_ pas: Int) -> KeyPress.Result {
-        let disponibles = options.filter(\.disponible)
-        guard let rang = disponibles.firstIndex(where: { $0.valeur == selection }) else { return .ignored }
-        if disponibles.indices.contains(rang + pas) { selection = disponibles[rang + pas].valeur }
+        //Cran où mène la flèche, rien au bout
+        let depart = options.firstIndex { $0.valeur == selection }
+        guard let rang = FlechesDuChoix.cible(depuis: depart, pas: pas, disponibles: options.map(\.disponible)) else { return .ignored }
+
+        //Choix du cran
+        selection = options[rang].valeur
         return .handled
     }
+}
+
+/// Les flèches d'un groupe de choix : il les tient le temps de son focus (la préférence, que l'app lit par
+/// `onPreferenceChange` quand elle ne teinte qu'un choix par fenêtre), et `cible` dit où elles mènent.
+public struct FlechesDuChoix: PreferenceKey {
+    public static var defaultValue: Bool { false }
+    public static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+
+    /**
+     * Rang où mène une flèche - Le disponible suivant (`pas` = ±1), sans boucler ; sans choix (une sélection mixte), le premier ou le dernier ; nil au bout
+     */
+    public static func cible(depuis rang: Int?, pas: Int, disponibles: [Bool]) -> Int? {
+        //Premier rang essayé
+        var essai = rang.map { $0 + pas } ?? (pas > 0 ? 0 : disponibles.count - 1)
+
+        //Parcours jusqu'au premier disponible
+        while disponibles.indices.contains(essai) {
+            //Arrêt sur un disponible
+            if disponibles[essai] {
+                return essai
+            }
+
+            //Rang suivant
+            essai += pas
+        }
+
+        //Retour du bout atteint
+        return nil
+    }
+}
+
+extension EnvironmentValues {
+    /// Le choix d'un groupe qui ne tient pas les flèches de sa fenêtre, quand l'app n'en teinte qu'un :
+    /// le cran choisi garde le fond du choix, l'encre sans accent (`.sg.eteint`).
+    @Entry public var choixEteint = false
 }
 
 /// La taille d'un segmenté. `compacte` : dans un panneau, un inspecteur, une rangée de réglage, au corps
@@ -295,22 +372,22 @@ public struct RangeeDeSegmente: Layout {
     }
 }
 
-/// Un cran de segmenté : le fond du choix et l'accent en texte choisi, l'encre secondaire sinon ; le
-/// survol, puis le fond du choix sous la pression.
+/// Un cran de segmenté : le fond du choix et l'accent en texte choisi (l'encre, éteint), l'encre
+/// secondaire sinon ; le survol, puis le fond du choix sous la pression. Jamais d'anneau.
 private struct CranDeSegmente: ButtonStyle {
     let choisi: Bool
-    /// Le segmenté a le focus : l'anneau sur le cran choisi.
-    let anneau: Bool
+    /// Un autre groupe tient les flèches de la fenêtre (`choixEteint`).
+    let eteint: Bool
     let taille: TailleDeSegmente
 
     func makeBody(configuration: Configuration) -> some View {
-        Corps(configuration: configuration, choisi: choisi, anneau: anneau, taille: taille)
+        Corps(configuration: configuration, choisi: choisi, eteint: eteint, taille: taille)
     }
 
     private struct Corps: View {
         let configuration: ButtonStyleConfiguration
         let choisi: Bool
-        let anneau: Bool
+        let eteint: Bool
         let taille: TailleDeSegmente
         @Environment(\.isEnabled) private var actif
         @Environment(\.etatImpose) private var impose
@@ -324,13 +401,12 @@ private struct CranDeSegmente: ButtonStyle {
         var body: some View {
             let forme = RoundedRectangle(cornerRadius: Jetons.rayon1, style: .circular)
             configuration.label
-                .foregroundStyle((choisi ? c.accentTexte : survole || presse ? c.encre : c.encre2).couleur)
+                .foregroundStyle((choisi ? (eteint ? c.encre : c.accentTexte) : survole || presse ? c.encre : c.encre2).couleur)
                 // `espace-1` de chaque côté au moins ; la rangée y ajoute l'air (`espace-2` de chaque côté en tout).
                 .padding(.horizontal, Jetons.espace1)
                 .frame(maxWidth: .infinity)
                 .frame(height: taille == .barre ? Jetons.hauteurRangee : Jetons.hauteurCase)
                 .background(fond, in: forme)
-                .anneauDeFocus(forme, visible: actif && choisi && (impose?.focus ?? anneau))
                 .contentShape(forme)
                 // Le grisé d'un tout, comme `opacity` en CSS : sans groupe, chaque couche pâlit sur l'autre.
                 .compositingGroup()

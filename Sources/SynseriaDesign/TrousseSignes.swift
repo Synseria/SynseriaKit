@@ -67,6 +67,85 @@ public struct RoueDActivite: View {
     }
 }
 
+// MARK: - Jauge
+
+/// Une jauge (`.jg`) : une mesure contre son plafond, pleine de sa teinte sur une piste de `hauteur-piste` ;
+/// la part portée par d'autres en tirets, l'avertissement au-delà du plafond. Muette pour VoiceOver : le
+/// compte posé à côté la dit.
+public struct Jauge: View {
+    /** Mesure, en unités du plafond **/
+    public let mesure: Double
+    /** Plafond : la jauge pleine **/
+    public let plafond: Double
+    /** Part de la mesure qui est à soi, le reste en tirets ; nil : toute la mesure **/
+    public var propre: Double?
+    /** Teinte du plein, celle de ce qu'on mesure ; nil : l'accent **/
+    public var teinte: Color?
+    /** Avertissement en deçà du plafond (une règle enfreinte) ; au-delà, il est d'office **/
+    public var alerte: Bool
+
+    public init(mesure: Double, plafond: Double, propre: Double? = nil, teinte: Color? = nil, alerte: Bool = false) {
+        self.mesure = mesure
+        self.plafond = plafond
+        self.propre = propre
+        self.teinte = teinte
+        self.alerte = alerte
+    }
+    @Environment(\.couleursSynseria) private var c
+
+    /** Tiret et jour des tirets (`.jg .autres`) **/
+    private static let (tiret, jour): (CGFloat, CGFloat) = (3, 2)
+
+    /** Avertissement : imposé ou au-delà du plafond **/
+    public var enAlerte: Bool { alerte || mesure > plafond }
+
+    public var body: some View {
+        let couleur = enAlerte ? c.avertissement.couleur : teinte ?? c.accent.couleur
+        // Piste en fenêtre et filet : le vide se lit sur une carte comme sur une plaque.
+        Capsule()
+            .fill(c.fondFenetre.couleur)
+            .overlay { Capsule().strokeBorder(c.filet.couleur, lineWidth: Jetons.epaisseurFilet) }
+            .overlay(alignment: .leading) {
+                GeometryReader { cadre in
+                    let total = Self.largeur(mesure, plafond: plafond, dans: cadre.size)
+                    let soi = Self.largeur(min(propre ?? mesure, mesure), plafond: plafond, dans: cadre.size)
+                    ZStack(alignment: .leading) {
+                        // Les tirets partent du bord : la part propre les couvre.
+                        if total > soi {
+                            Self.tirets(sur: total, hauteur: cadre.size.height).fill(couleur).clipShape(.capsule).frame(width: total)
+                        }
+                        Capsule().fill(couleur).frame(width: soi)
+                    }
+                }
+            }
+            .frame(height: Jetons.hauteurPiste)
+            .accessibilityHidden(true)
+    }
+
+    /**
+     * Largeur d'une part - Nulle pour une mesure nulle ; sinon au moins un point de la piste, au plus la piste
+     */
+    public static func largeur(_ part: Double, plafond: Double, dans taille: CGSize) -> CGFloat {
+        //Mesure nulle : rien
+        guard part > 0 else { return 0 }
+
+        //Retour de la part bornée à la piste
+        let ratio = plafond > 0 ? min(1, part / plafond) : 1
+        return max(taille.height, taille.width * ratio)
+    }
+
+    /**
+     * Tirets sur une largeur - Des barres de toute la hauteur, `tiret` sur `tiret + jour`, depuis le bord
+     */
+    private static func tirets(sur largeur: CGFloat, hauteur: CGFloat) -> Path {
+        Path { trace in
+            for x in stride(from: 0, to: largeur, by: tiret + jour) {
+                trace.addRect(CGRect(x: x, y: 0, width: min(tiret, largeur - x), height: hauteur))
+            }
+        }
+    }
+}
+
 // MARK: - Badge, alerte, infobulle
 
 /// La couleur qui teinte un badge ou une alerte (`.ton-*`).
