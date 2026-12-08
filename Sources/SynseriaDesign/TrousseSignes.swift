@@ -165,19 +165,23 @@ public enum Ton: Hashable, Sendable {
 }
 
 /// Un badge (`.bdg`) : une pilule de `hauteur-case` en micro, teintée de son ton ; un point devant,
-/// une croix pour le retirer, au besoin.
+/// une croix pour le retirer, au besoin. Posé sur un plein accent (une rangée surlignée,
+/// `surAccent`), il se teinte du texte sur accent, seul lisible là (`.bdg.sa`).
 public struct Badge: View {
     public let texte: String
     public var ton: Ton = .neutre
     public var point = false
     /// Le badge se retire (une étiquette posée) ; son libellé d'accessibilité.
     public var retirer: (titre: String, action: () -> Void)?
+    public var surAccent = false
 
-    public init(texte: String, ton: Ton = .neutre, point: Bool = false, retirer: (titre: String, action: () -> Void)? = nil) {
+    public init(texte: String, ton: Ton = .neutre, point: Bool = false, retirer: (titre: String, action: () -> Void)? = nil,
+                surAccent: Bool = false) {
         self.texte = texte
         self.ton = ton
         self.point = point
         self.retirer = retirer
+        self.surAccent = surAccent
     }
     @Environment(\.couleursSynseria) private var c
 
@@ -185,7 +189,8 @@ public struct Badge: View {
     private static let (partFond, partFilet, partTexte) = (0.14, 0.28, 0.7)
 
     public var body: some View {
-        let ton = ton.rvb(c)
+        let ton = surAccent ? c.texteSurAccent : ton.rvb(c)
+        let encre = surAccent ? ton : Jetons.Octets.melange(Jetons.Octets(c.encre.hex), Jetons.Octets(ton.hex), Self.partTexte).rvb
         HStack(spacing: Jetons.espace1) {
             if point { Circle().fill(ton.couleur).frame(width: Jetons.espace2, height: Jetons.espace2) }
             Text(texte).lineLimit(1).fixedSize()
@@ -201,7 +206,7 @@ public struct Badge: View {
             }
         }
         .font(Jetons.typoMicro.font)
-        .foregroundStyle(Jetons.Octets.melange(Jetons.Octets(c.encre.hex), Jetons.Octets(ton.hex), Self.partTexte).rvb.couleur)
+        .foregroundStyle(encre.couleur)
         .padding(.horizontal, Jetons.espace2 + Jetons.epaisseurFilet)
         .frame(height: Jetons.hauteurCase)
         .background(ton.voile(Self.partFond).couleur, in: .capsule)

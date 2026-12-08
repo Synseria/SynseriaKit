@@ -7,19 +7,22 @@ import SwiftUI
 // MARK: - Les suggestions
 
 /// Une proposition d'un champ à suggestions ou d'un sélecteur : la valeur retenue, ce qui s'en lit,
-/// son groupe — la liste range les propositions d'un même groupe ensemble, sous son titre — et son
-/// symbole (SF Symbol), montré devant le libellé.
+/// son groupe — la liste range les propositions d'un même groupe ensemble, sous son titre —, son
+/// symbole (SF Symbol), montré devant le libellé, et ses étiquettes (un usage, une famille), en
+/// badges au bout de sa rangée : le champ à suggestions en fait des puces qui filtrent.
 public struct Proposition<Valeur: Hashable>: Hashable {
     public var valeur: Valeur
     public var libelle: String
     public var groupe: String?
     public var symbole: String?
+    public var etiquettes: [String]
 
-    public init(valeur: Valeur, libelle: String, groupe: String? = nil, symbole: String? = nil) {
+    public init(valeur: Valeur, libelle: String, groupe: String? = nil, symbole: String? = nil, etiquettes: [String] = []) {
         self.valeur = valeur
         self.libelle = libelle
         self.groupe = groupe
         self.symbole = symbole
+        self.etiquettes = etiquettes
     }
 }
 
@@ -45,12 +48,13 @@ public enum Suggestions {
     /// Les propositions dont le libellé contient la saisie, groupe par groupe (dans l'ordre où ils
     /// paraissent, chacun d'un seul tenant ; un groupe que le filtre vide disparaît) ; dans un
     /// groupe, celles qui commencent par la saisie passent devant, chaque part dans son ordre.
-    /// Rien de tapé : toutes, groupées.
-    public static func filtrer<Valeur>(_ propositions: [Proposition<Valeur>], par saisie: String) -> [Trouvee<Valeur>] {
+    /// Rien de tapé : toutes, groupées. `etiquette` ne garde que celles qui la portent.
+    public static func filtrer<Valeur>(_ propositions: [Proposition<Valeur>], par saisie: String,
+                                       etiquette: String? = nil) -> [Trouvee<Valeur>] {
         let cherche = saisie.trimmingCharacters(in: .whitespaces)
         var groupes: [String?] = []
         var parGroupe: [String?: [Proposition<Valeur>]] = [:]
-        for proposition in propositions {
+        for proposition in propositions where etiquette.map(proposition.etiquettes.contains) ?? true {
             if parGroupe[proposition.groupe] == nil { groupes.append(proposition.groupe) }
             parGroupe[proposition.groupe, default: []].append(proposition)
         }
@@ -63,6 +67,14 @@ public enum Suggestions {
             let enTete = { (trouvee: Trouvee<Valeur>) in trouvee.plage?.lowerBound == trouvee.proposition.libelle.startIndex }
             return trouvees.filter(enTete) + trouvees.filter { !enTete($0) }
         }
+    }
+
+    /// Les étiquettes qui filtrent, dans l'ordre où elles paraissent : celle que portent toutes les
+    /// propositions ne filtrerait rien.
+    public static func etiquettes<Valeur>(de propositions: [Proposition<Valeur>]) -> [String] {
+        var vues: [String] = []
+        for etiquette in propositions.flatMap(\.etiquettes) where !vues.contains(etiquette) { vues.append(etiquette) }
+        return vues.filter { etiquette in !propositions.allSatisfy { $0.etiquettes.contains(etiquette) } }
     }
 
     /// La première rangée dont le libellé commence par `frappe`, sans casse ni accents.
@@ -109,16 +121,19 @@ extension Suggestions.Trouvee: Sendable where Valeur: Sendable {}
 // MARK: - Le champ à suggestions
 
 /// Ce qu'un champ à suggestions garde entre deux gestes, hors de la valeur engagée (sa liaison) :
-/// le texte du champ, la liste ouverte ou non, la rangée surlignée.
+/// le texte du champ, la liste ouverte ou non, la rangée surlignée, l'étiquette qui filtre (sa puce
+/// prise ; gardée liste fermée).
 public struct EtatDeSaisie: Hashable, Sendable {
     public var texte = ""
     public var ouverte = false
     public var surlignee: Int?
+    public var etiquette: String?
 
-    public init(texte: String = "", ouverte: Bool = false, surlignee: Int? = nil) {
+    public init(texte: String = "", ouverte: Bool = false, surlignee: Int? = nil, etiquette: String? = nil) {
         self.texte = texte
         self.ouverte = ouverte
         self.surlignee = surlignee
+        self.etiquette = etiquette
     }
 }
 
@@ -150,8 +165,24 @@ public struct ConduiteDesSuggestions {
         return texte == libelleEngage.trimmingCharacters(in: .whitespaces) ? "" : texte
     }
 
+    /// Les puces en tête de liste (`Suggestions.etiquettes`).
+    public var etiquettes: [String] { Suggestions.etiquettes(de: propositions) }
+
+    /// L'étiquette qui filtre : celle de la puce prise, si les propositions la portent encore.
+    public func etiquette(_ etat: EtatDeSaisie) -> String? {
+        etat.etiquette.flatMap { etiquettes.contains($0) ? $0 : nil }
+    }
+
     public func trouvees(_ etat: EtatDeSaisie) -> [Suggestions.Trouvee<String>] {
-        Suggestions.filtrer(propositions, par: filtre(etat))
+        Suggestions.filtrer(propositions, par: filtre(etat), etiquette: etiquette(etat))
+    }
+
+    /// Une puce : son étiquette filtre, ou ne filtre plus si c'était elle ; la liste reste ouverte,
+    /// rien de surligné. La saisie n'en dépend pas : toute saisie vaut, filtrée ou non.
+    public func filtrer(par etiquette: String, _ etat: inout EtatDeSaisie) {
+        etat.etiquette = self.etiquette(etat) == etiquette ? nil : etiquette
+        etat.ouverte = true
+        etat.surlignee = nil
     }
 
     /// Une saisie en cours — la liste ouverte, ou un texte qui n'est pas celui de la valeur engagée :
@@ -283,7 +314,9 @@ private struct CadreDeChamp: ViewModifier {
 /// carte (`.flot.mnu`), les propositions, aussi large que leurs libellés (`cadreDeLaListe`). Toute
 /// saisie vaut : la liste ne fait que proposer. Un clic, le chevron ou ↓ ouvrent la liste entière,
 /// la valeur engagée cochée ; la frappe la filtre, la saisie mise en valeur ; ↑↓ parcourent, ⏎
-/// choisit, ⎋ ferme ; un clic ailleurs ferme, engage et rend le focus. La conduite est celle de
+/// choisit, ⎋ ferme ; un clic ailleurs ferme, engage et rend le focus. Des propositions étiquetées
+/// (`Proposition.etiquettes`) mettent en tête une puce par étiquette, qui filtre avec la frappe ;
+/// la saisie reste libre. La conduite est celle de
 /// `ConduiteDesSuggestions`. La liste s'ouvre dans l'hôte de la racine (`hoteDesSuggestions`) : une
 /// carte ou une section qui rogne son contenu ne la coupe pas, et le champ garde ses dimensions.
 /// Une liste fermée, où seule une option vaut : `SelecteurEnListe`.
@@ -324,12 +357,12 @@ public struct ChampASuggestions: View {
 
     private var conduite: ConduiteDesSuggestions { ConduiteDesSuggestions(propositions: propositions, engagee: texte) }
     /// Ce qui se voit : une saisie imposée (une capture, la page de référence) ouvre la liste.
-    private var vu: EtatDeSaisie { saisieImposee.map { EtatDeSaisie(texte: $0, ouverte: true) } ?? etat }
+    private var vu: EtatDeSaisie { saisieImposee.map { EtatDeSaisie(texte: $0, ouverte: true, etiquette: etat.etiquette) } ?? etat }
     private var estOuverte: Bool { actif && vu.ouverte }
 
     public var body: some View {
         let liste = estOuverte ? AnyView(listeOuverte) : nil
-        let hauteur = ListeDeSuggestions<String>.hauteur(pour: conduite.trouvees(vu))
+        let hauteur = ListeDeSuggestions<String>.hauteur(pour: conduite.trouvees(vu), etiquettes: !conduite.etiquettes.isEmpty)
         // Un clic ailleurs, la liste ouverte : la saisie s'engage et le champ rend le focus.
         let fermer: @MainActor () -> Void = {
             quitter()
@@ -405,7 +438,8 @@ public struct ChampASuggestions: View {
 
     private var listeOuverte: some View {
         ListeDeSuggestions(trouvees: conduite.trouvees(vu), propositions: propositions, choisie: texte, surlignee: vu.surlignee,
-                           chargement: chargement, vide: vide, surligner: { etat.surlignee = $0 }, choisir: choisir)
+                           chargement: chargement, vide: vide, etiquettes: conduite.etiquettes, etiquette: conduite.etiquette(vu),
+                           surligner: { etat.surlignee = $0 }, filtrer: { conduite.filtrer(par: $0, &etat) }, choisir: choisir)
     }
 
     /// Un clic dans le champ (le texte ou le chevron) : la liste fermée s'ouvre.
@@ -1061,7 +1095,9 @@ private struct PoseDeLaListe: Layout {
 /// La liste d'un champ à suggestions ou d'un sélecteur (`.cbx .mnu`) : une carte sur la plaque,
 /// son filet, `rayon-2` ; des rangées de menu (`.mi`) — la choisie cochée, la surlignée pleine
 /// `accent`, la saisie sur le fond du choix (`mark`) ; huit rangées, puis elle défile. Vide, elle le
-/// dit ; en attente du serveur, l'activité. `recherche` : ce qui filtre, en tête (`.cbx .rch`).
+/// dit ; en attente du serveur, l'activité. `recherche` : ce qui filtre, en tête (`.cbx .rch`) ;
+/// `etiquettes` : une puce par étiquette, en tête (`.cbx .eti`), la prise filtre. Les étiquettes
+/// d'une proposition sont des badges au bout de sa rangée.
 public struct ListeDeSuggestions<Valeur: Hashable>: View {
     public let trouvees: [Suggestions.Trouvee<Valeur>]
     /// Toutes les propositions : la liste prend la largeur de la plus longue, filtrée ou non — elle
@@ -1077,12 +1113,19 @@ public struct ListeDeSuggestions<Valeur: Hashable>: View {
     public var rechercher: String?
     /// Le symbole seul de chaque rangée, son libellé à VoiceOver et à l'infobulle.
     public var symbolesSeuls = false
+    /// Les puces en tête de liste ; vide : pas de puces.
+    public var etiquettes: [String] = []
+    /// L'étiquette qui filtre, sa puce prise.
+    public var etiquette: String?
     public var surligner: (Int) -> Void = { _ in }
+    /// Une puce touchée : son étiquette.
+    public var filtrer: (String) -> Void = { _ in }
     public var choisir: (Proposition<Valeur>) -> Void = { _ in }
 
     public init(trouvees: [Suggestions.Trouvee<Valeur>], propositions: [Proposition<Valeur>] = [], choisie: Valeur?, surlignee: Int?,
                 chargement: Bool = false, vide: String, recherche: String? = nil, rechercher: String? = nil, symbolesSeuls: Bool = false,
-                surligner: @escaping (Int) -> Void = { _ in }, choisir: @escaping (Proposition<Valeur>) -> Void = { _ in }) {
+                etiquettes: [String] = [], etiquette: String? = nil, surligner: @escaping (Int) -> Void = { _ in },
+                filtrer: @escaping (String) -> Void = { _ in }, choisir: @escaping (Proposition<Valeur>) -> Void = { _ in }) {
         self.trouvees = trouvees
         self.propositions = propositions
         self.choisie = choisie
@@ -1092,7 +1135,10 @@ public struct ListeDeSuggestions<Valeur: Hashable>: View {
         self.recherche = recherche
         self.rechercher = rechercher
         self.symbolesSeuls = symbolesSeuls
+        self.etiquettes = etiquettes
+        self.etiquette = etiquette
         self.surligner = surligner
+        self.filtrer = filtrer
         self.choisir = choisir
     }
     @Environment(\.couleursSynseria) private var c
@@ -1106,10 +1152,11 @@ public struct ListeDeSuggestions<Valeur: Hashable>: View {
     }
 
     /// Sa hauteur, connue avant d'être posée : l'hôte place la liste sans la mesurer d'abord.
-    /// La recherche ajoute sa rangée et l'air qui la sépare.
-    public static func hauteur(pour trouvees: [Suggestions.Trouvee<Valeur>], recherche: Bool = false) -> CGFloat {
-        CGFloat(min(max(rangees(trouvees), 1), rangeesVisibles)) * Jetons.hauteurControle + 2 * Jetons.espace1
-            + (recherche ? Jetons.hauteurControle + Jetons.espace1 : 0)
+    /// La recherche et les puces ajoutent chacune leur rangée et l'air qui la sépare.
+    public static func hauteur(pour trouvees: [Suggestions.Trouvee<Valeur>], recherche: Bool = false, etiquettes: Bool = false) -> CGFloat {
+        let tete = (recherche ? 1 : 0) + (etiquettes ? 1 : 0)
+        return CGFloat(min(max(rangees(trouvees), 1), rangeesVisibles)) * Jetons.hauteurControle + 2 * Jetons.espace1
+            + CGFloat(tete) * (Jetons.hauteurControle + Jetons.espace1)
     }
 
     public var body: some View {
@@ -1119,8 +1166,17 @@ public struct ListeDeSuggestions<Valeur: Hashable>: View {
                 RangeeDeRecherche(texte: recherche, invite: rechercher)
                     .padding([.horizontal, .top], Jetons.espace1)
             }
+            if !etiquettes.isEmpty {
+                RangeeDEtiquettes(etiquettes: etiquettes, prise: etiquette, filtrer: filtrer)
+                    .padding([.horizontal, .top], Jetons.espace1)
+            }
             rangees
         }
+        // Les marges de défilement d'autour (un volet serré, et la feuille qu'il ouvre) traversent
+        // jusqu'ici par l'environnement : une rangée seule descendait sous une bande vide. Chaque
+        // placement se remet à zéro : celui par défaut ne couvre pas une marge posée pour l'un d'eux.
+        .contentMargins(0, for: .scrollContent)
+        .contentMargins(0, for: .scrollIndicators)
         // Pleine, même quand l'app voile sa plaque (le verre) : on ne lit pas à travers une liste.
         .background(c.plaque.voile(1).couleur, in: forme)
         .overlay { forme.strokeBorder(c.filet.couleur, lineWidth: Jetons.epaisseurFilet) }
@@ -1143,6 +1199,7 @@ public struct ListeDeSuggestions<Valeur: Hashable>: View {
                                                surlignee: false, symboleSeul: symbolesSeuls, surligner: {}, choisir: {})
                         }
                         ForEach(Array(Set(propositions.compactMap(\.groupe))), id: \.self) { TitreDeGroupe(titre: $0) }
+                        if !etiquettes.isEmpty { RangeeDEtiquettes(etiquettes: etiquettes, prise: etiquette, defile: false, filtrer: { _ in }) }
                     }
                     .frame(height: 0)
                     .hidden()
@@ -1215,6 +1272,41 @@ private struct RangeeDeRecherche: View {
     }
 }
 
+/// Les puces des étiquettes, en tête de la liste (`.cbx .eti`) : la prise sur le fond du choix, avec
+/// sa coche ; une seule à la fois, la toucher encore rend toute la liste. Trop nombreuses pour la
+/// largeur, elles défilent de côté. Un clic ne prend ni le focus ni la saisie : la frappe reste au champ.
+private struct RangeeDEtiquettes: View {
+    let etiquettes: [String]
+    let prise: String?
+    /// Faux : la rangée entière, pour mesurer la largeur de la liste.
+    var defile = true
+    let filtrer: (String) -> Void
+
+    var body: some View {
+        Group {
+            if defile {
+                ScrollView(.horizontal) { puces }.scrollIndicators(.never)
+            } else {
+                puces
+            }
+        }
+        .frame(height: Jetons.hauteurControle)
+    }
+
+    private var puces: some View {
+        HStack(spacing: Jetons.espace1) {
+            ForEach(etiquettes, id: \.self) { etiquette in
+                Puce(libelle: etiquette, choisie: etiquette == prise)
+                    .onTapGesture { filtrer(etiquette) }
+                    .accessibilityAddTraits(etiquette == prise ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { filtrer(etiquette) }
+            }
+        }
+        .padding(.horizontal, Jetons.espace1)
+        .frame(height: Jetons.hauteurControle)
+    }
+}
+
 /// Le point d'insertion (`.caret`) : un trait d'`accent`, allumé une moitié de `duree-boucle`,
 /// éteint l'autre, calculé depuis la date (aucune animation en boucle) ; fixe si le système
 /// réduit les animations.
@@ -1284,6 +1376,14 @@ private struct RangeeDeSuggestion<Valeur: Hashable>: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if !symboleSeul, !trouvee.proposition.etiquettes.isEmpty {
+                HStack(spacing: Jetons.espace1) {
+                    ForEach(trouvee.proposition.etiquettes, id: \.self) { Badge(texte: $0, surAccent: surlignee) }
+                }
+                // Entiers : c'est le libellé qui se coupe, au-delà de la borne de la liste.
+                .fixedSize()
+                .padding(.leading, Jetons.espace2)
+            }
         }
         .font(Jetons.typoCorps.font)
         .padding(.horizontal, Jetons.espace2)
@@ -1296,6 +1396,7 @@ private struct RangeeDeSuggestion<Valeur: Hashable>: View {
         .help(trouvee.proposition.libelle)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(trouvee.proposition.libelle)
+        .accessibilityValue(trouvee.proposition.etiquettes.joined(separator: ", "))
         .accessibilityAddTraits(choisie ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { choisir() }
     }
