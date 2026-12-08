@@ -114,7 +114,7 @@ public enum Jetons {
     public static let largeurInterrupteur: CGFloat = 48
     /// barre latérale ; base des petites largeurs (menus, listes)
     public static let largeurNav: CGFloat = 200
-    /// feuille de confirmation ; borne de la liste d'un champ à suggestions
+    /// feuille de confirmation
     public static let largeurFeuille: CGFloat = 400
     /// fenêtre À propos
     public static let largeurApropos: CGFloat = 340

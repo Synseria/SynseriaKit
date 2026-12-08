@@ -98,14 +98,19 @@ public enum Suggestions {
     }
 
     /// Où se pose la liste : sous le champ, au-dessus seulement si elle manque de place dessous et en
-    /// a dessus, jamais sur lui ; calée sur son bord gauche, à la largeur de son `contenu` — jamais
-    /// moins que le champ, jamais plus que `largeur-feuille` ni que la racine (à `espace-2` du bord) :
-    /// un libellé ne se coupe qu'au-delà.
+    /// a dessus, jamais sur lui ; à la largeur de son `contenu` (rien de tronqué), jamais moins que
+    /// le champ, bornée par la seule racine (à `espace-2` de ses bords). Calée sur le bord gauche du
+    /// champ ; trop large pour tenir à sa droite, elle glisse vers la gauche. Plus large que la
+    /// racine, un libellé passe à la ligne.
     public static func cadreDeLaListe(sous champ: CGRect, contenu: CGFloat, hauteur: CGFloat, dans racine: CGSize) -> CGRect {
         let dessous = champ.maxY + Jetons.espace1, dessus = champ.minY - Jetons.espace1 - hauteur
         let y = dessous + hauteur > racine.height && dessus >= 0 ? dessus : dessous
-        let largeur = max(champ.width, min(contenu, Jetons.largeurFeuille, racine.width - Jetons.espace2 - champ.minX))
-        return CGRect(x: champ.minX, y: y, width: largeur, height: hauteur)
+        // Arrondie au point supérieur : un demi-point de moins que la mesure recoupe un libellé.
+        let largeur = max(champ.width, min(contenu.rounded(.up), racine.width - 2 * Jetons.espace2))
+        // Le bord droit : celui de la racine à `espace-2`, ou celui du champ s'il va plus loin.
+        let droite = max(racine.width - Jetons.espace2, champ.maxX)
+        let x = max(min(champ.minX, droite - largeur), min(champ.minX, Jetons.espace2))
+        return CGRect(x: x, y: y, width: largeur, height: hauteur)
     }
 
     /// Une saisie validée (⏎ sans rangée surlignée, champ quitté) : la valeur de la proposition qui
@@ -311,7 +316,8 @@ private struct CadreDeChamp: ViewModifier {
 }
 
 /// Le champ à suggestions de la trousse (`.cbx`), une combobox : le champ (`.f`) et, sous lui, en
-/// carte (`.flot.mnu`), les propositions, aussi large que leurs libellés (`cadreDeLaListe`). Toute
+/// carte (`.flot.mnu`), les propositions, aussi large que leurs libellés et leurs badges dans la
+/// place de l'hôte (`cadreDeLaListe`) : un nom ne se coupe jamais. Toute
 /// saisie vaut : la liste ne fait que proposer. Un clic, le chevron ou ↓ ouvrent la liste entière,
 /// la valeur engagée cochée ; la frappe la filtre, la saisie mise en valeur ; ↑↓ parcourent, ⏎
 /// choisit, ⎋ ferme ; un clic ailleurs ferme, engage et rend le focus. Des propositions étiquetées
@@ -1273,8 +1279,8 @@ private struct RangeeDeRecherche: View {
 }
 
 /// Les puces des étiquettes, en tête de la liste (`.cbx .eti`) : la prise sur le fond du choix, avec
-/// sa coche ; une seule à la fois, la toucher encore rend toute la liste. Trop nombreuses pour la
-/// largeur, elles défilent de côté. Un clic ne prend ni le focus ni la saisie : la frappe reste au champ.
+/// sa coche ; une seule à la fois, la toucher encore rend toute la liste. La liste prend leur
+/// largeur ; plus larges que l'hôte même, elles défilent de côté. Un clic ne prend ni le focus ni la saisie : la frappe reste au champ.
 private struct RangeeDEtiquettes: View {
     let etiquettes: [String]
     let prise: String?
@@ -1369,25 +1375,26 @@ private struct RangeeDeSuggestion<Valeur: Hashable>: View {
                     .foregroundStyle(encre.couleur)
                     .frame(width: Jetons.tailleIcone)
             }
-            // Coupé en fin, au-delà de la borne de la liste seulement.
+            // Jamais coupé : au-delà de la place de l'hôte, il passe à la ligne.
             if !symboleSeul || symbole == nil {
                 Text(libelle)
                     .foregroundStyle(encre.couleur)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, Jetons.espace1)
             }
             Spacer(minLength: 0)
             if !symboleSeul, !trouvee.proposition.etiquettes.isEmpty {
                 HStack(spacing: Jetons.espace1) {
                     ForEach(trouvee.proposition.etiquettes, id: \.self) { Badge(texte: $0, surAccent: surlignee) }
                 }
-                // Entiers : c'est le libellé qui se coupe, au-delà de la borne de la liste.
+                // Entiers : c'est le libellé qui passe à la ligne, au-delà de la place de l'hôte.
                 .fixedSize()
                 .padding(.leading, Jetons.espace2)
             }
         }
         .font(Jetons.typoCorps.font)
         .padding(.horizontal, Jetons.espace2)
-        .frame(height: Jetons.hauteurControle)
+        .frame(minHeight: Jetons.hauteurControle)
         .background((surlignee ? c.accent : c.accent.voile(0)).couleur, in: .rect(cornerRadius: Jetons.rayon1, style: .circular))
         .contentShape(.rect)
         .onHover { if $0 { surligner() } }
